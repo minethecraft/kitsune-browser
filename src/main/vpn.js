@@ -53,7 +53,7 @@ async function check(profile) {
   const slow = !!profile.tor;
   const get = async () => { const r = await ses.fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(slow ? 45000 : 12000) }); return (await r.json()).ip; };
   const out = {};
-  if (profile.tor) { const ok = await T.start(); if (!ok) { try { await ses.clearStorageData(); } catch (_) {} return { ok: false, error: T.status().error || 'Tor could not start.' }; } if (!S.get().vpnOn || active() !== null && !active().tor) reconcileTor(); }
+  if (profile.tor) { const ok = await T.start(); if (!ok) { try { await ses.clearStorageData(); } catch (_) {} return { ok: false, error: T.status().error || 'Tor could not start.' }; } reconcileTor(); }
   try { await ses.setProxy({ mode: 'direct' }); out.direct = await get(); } catch (_) { out.direct = null; }
   try {
     await ses.setProxy({ mode: 'fixed_servers', proxyRules: rules(profile) });

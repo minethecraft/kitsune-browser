@@ -89,7 +89,7 @@ function launch(bin, dir) {
 
 /** Start Tor if it isn't running. Safe to call repeatedly. */
 function start() {
-  wanted = true; clearTimeout(stopTimer);
+  wanted = true; clearTimeout(stopTimer); stopTimer = null;
   if (ready() && proc) return Promise.resolve(true);
   if (starting) return starting;
   starting = (async () => {
@@ -110,7 +110,7 @@ function start() {
 }
 function stop() { wanted = false; const p = proc; proc = null; try { if (p) p.kill(); } catch (_) {} set({ state: 'off', pct: 0, msg: '', error: '' }); }
 /** Stop Tor shortly after nobody wants it (avoids flapping when settings change quickly). */
-function release() { wanted = false; clearTimeout(stopTimer); stopTimer = setTimeout(() => { if (!wanted) stop(); }, 1500); }
+function release() { wanted = false; if (stopTimer || st.state === 'off') return; stopTimer = setTimeout(() => { stopTimer = null; if (!wanted) stop(); }, 1500); }
 app.on('will-quit', () => { try { if (proc) proc.kill(); } catch (_) {} });
 
 module.exports = { ID, PORT, start, stop, release, status, ready, onChange, pickHash, platform, probe };
