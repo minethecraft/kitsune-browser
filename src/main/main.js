@@ -229,14 +229,15 @@ app.whenReady().then(async () => {
   reg('theme.export', (w, e, id) => TH.exportTheme(id));
   reg('theme.remove', (w, e, id) => TH.remove(id));
   reg('vpn.save', (w, e, p) => {
-    p = p || {}; const id = p.id || 'v' + Date.now().toString(36); if (id === V.FREE) return { error: 'The built-in Kitsune Free VPN can’t be edited.' };
+    p = p || {}; const id = p.id || 'v' + Date.now().toString(36); if (id === V.FREE || id === V.TOR) return { error: 'Built-in VPNs can’t be edited.' };
     const prof = { id, name: String(p.name || p.host || 'My VPN').slice(0, 40), scheme: ['http', 'https', 'socks5'].includes(p.scheme) ? p.scheme : 'http', host: String(p.host || '').trim(), port: Math.max(1, Math.min(65535, +p.port || 8080)), user: String(p.user || '') };
     if (!prof.host) return { error: 'Enter a server address.' };
     if (typeof p.password === 'string' && p.password) V.setPassword(id, p.password);
     S.patch({ vpnProfiles: S.get().vpnProfiles.filter(x => x.id !== id).concat([prof]) }); return { ok: id };
   });
-  reg('vpn.remove', (w, e, id) => { if (id === V.FREE) return { error: 'Kitsune Free VPN is built in and can’t be removed. You can switch the VPN off instead.' }; V.setPassword(id, ''); S.patch({ vpnProfiles: S.get().vpnProfiles.filter(x => x.id !== id), vpnActive: S.get().vpnActive === id ? '' : S.get().vpnActive, vpnOn: S.get().vpnActive === id ? false : S.get().vpnOn }); });
+  reg('vpn.remove', (w, e, id) => { if (id === V.FREE || id === V.TOR) return { error: 'That VPN is built in and can’t be removed. You can switch the VPN off instead.' }; V.setPassword(id, ''); S.patch({ vpnProfiles: S.get().vpnProfiles.filter(x => x.id !== id), vpnActive: S.get().vpnActive === id ? '' : S.get().vpnActive, vpnOn: S.get().vpnActive === id ? false : S.get().vpnOn }); });
   reg('vpn.free', () => V.freeStatus());
+  reg('vpn.tor', () => V.torStatus());
   reg('vpn.check', (w, e, id) => { const p = S.get().vpnProfiles.find(x => x.id === id); return p ? V.check(p) : { error: 'No such profile' }; });
   reg('vpn.toggle', (w, e, on) => { const s = S.get(); if (on && !s.vpnProfiles.some(p => p.id === s.vpnActive)) return { error: 'Add and select a VPN server first.' }; S.patch({ vpnOn: !!on }); return { ok: true }; });
   reg('import.detect', () => IM.detect());
@@ -248,7 +249,7 @@ app.whenReady().then(async () => {
   reg('acct.delete', (w, e, pw) => SY.deleteAccount(pw));
   reg('acct.sync', () => SY.syncNow());
   SY.onStatus(st => B.broadcast('account', st)); SY.init();
-  V.init(); if (!DEMO.on) V.startFree();
+  V.init(); V.onTor(t => B.broadcast('torLive', t)); if (!DEMO.on) { V.startFree(); V.startTor(); }
 
   if (DEMO.on) for (const n of ['import.run', 'acct.auth', 'vpn.save', 'ext.load', 'ext.install', 'theme.import', 'dl.chooseDir', 'app.openDataDir', 'bm.import', 'bm.export']) ipcMain.removeHandler('k:' + n);
 
@@ -294,13 +295,14 @@ app.whenReady().then(async () => {
 
   const st = S.session().data;
   const restore = !pendingUrls.length && S.get().restoreSession && st.tabs && st.tabs.length ? st : null;
-  if (!S.get().setupDone && !process.env.KITSUNE_SMOKE && !process.env.KITSUNE_SMOKE_AI && !restore && !process.env.KITSUNE_SMOKE_NEW && !process.env.KITSUNE_SMOKE_V11 && !process.env.KITSUNE_SMOKE_V12 && !process.env.KITSUNE_SMOKE_V13) pendingUrls = ['kitsune://setup/'].concat(pendingUrls);
+  if (!S.get().setupDone && !process.env.KITSUNE_SMOKE && !process.env.KITSUNE_SMOKE_AI && !restore && !process.env.KITSUNE_SMOKE_NEW && !process.env.KITSUNE_SMOKE_V11 && !process.env.KITSUNE_SMOKE_V12 && !process.env.KITSUNE_SMOKE_V13 && !process.env.KITSUNE_SMOKE_V14) pendingUrls = ['kitsune://setup/'].concat(pendingUrls);
   B.createWindow({ urls: pendingUrls, restore });
   pendingUrls = [];
   if (process.env.KITSUNE_SMOKE_NEW) require('./smoke-new')().catch(e => { console.error('smoke-new failed', e); app.exit(1); });
   if (process.env.KITSUNE_SMOKE_V11) require('./smoke-v11')().catch(e => { console.error('smoke-v11 failed', e); app.exit(1); });
   if (process.env.KITSUNE_SMOKE_V12) require('./smoke-v12')().catch(e => { console.error('smoke-v12 failed', e); app.exit(1); });
   if (process.env.KITSUNE_SMOKE_V13) require('./smoke-v13')().catch(e => { console.error('smoke-v13 failed', e); app.exit(1); });
+  if (process.env.KITSUNE_SMOKE_V14) require('./smoke-v14')().catch(e => { console.error('smoke-v14 failed', e); app.exit(1); });
   if (process.env.KITSUNE_SMOKE_AI) require('./smoke-ai')().catch(e => { console.error('smoke-ai failed', e); app.exit(1); });
   if (process.env.KITSUNE_SMOKE) require('./smoke')().catch(e => { console.error('smoke failed', e); app.quit(); });
 

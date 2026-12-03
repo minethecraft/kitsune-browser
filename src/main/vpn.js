@@ -5,6 +5,7 @@ const { app, session, net: enet } = require('electron');
 const nodeNet = require('net');
 const S = require('./state');
 const secure = require('./secure');
+const T = require('./tor');
 
 const FREE = 'kitsune-free';
 let freeUp = true, freeTimer = null, freeState = { status: 'off', error: '' };
@@ -17,7 +18,9 @@ async function applyTo(ses) {
   sessions.add(ses);
   const p = active();
   // The built-in free VPN fails OPEN (direct) when its server is down so browsing never breaks; your own servers still fail closed.
-  if (p && p.builtin && !freeUp) { try { await ses.setProxy({ mode: 'system' }); } catch (_) {} return; }
+  if (p && p.id === FREE && !freeUp) { try { await ses.setProxy({ mode: 'system' }); } catch (_) {} return; }
+  // Tor fails CLOSED: until it has connected (and if it dies) nothing is allowed to go out directly.
+  if (p && p.tor && !T.ready()) { try { await ses.setProxy({ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:9', proxyBypassRules: bypass() }); } catch (_) {} return; }
   try { await ses.setProxy(p ? { mode: 'fixed_servers', proxyRules: rules(p), proxyBypassRules: bypass() } : { mode: S.get().vpnOn ? 'fixed_servers' : 'system' }); } catch (_) {}
   // If VPN is "on" but no valid profile is selected, fail closed instead of leaking.
   if (S.get().vpnOn && !p) { try { await ses.setProxy({ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:9' }); } catch (_) {} }
@@ -31,7 +34,15 @@ function init() {
     e.preventDefault(); cb(p.user, secure.get('vpn:' + p.id));
   });
   app.on('web-contents-created', (e, wc) => { policy(wc); });
-  S.bus.on('settings', () => { applyAll(); });
+  S.bus.on('settings', () => { reconcileTor(); applyAll(); });
+  T.onChange(() => { applyAll(); });
+}
+/** Run Tor only while it's the selected VPN. */
+function reconcileTor() { const p = active(); if (p && p.tor) T.start(); else T.release(); }
+function torProfile() { return { id: T.ID, name: 'Tor', scheme: 'socks5', host: '127.0.0.1', port: T.PORT, user: '', builtin: true, tor: true }; }
+function startTor() {
+  const cur = S.get(); if (!(cur.vpnProfiles || []).some(x => x.id === T.ID)) S.patch({ vpnProfiles: (cur.vpnProfiles || []).concat([torProfile()]) });
+  reconcileTor();
 }
 function setPassword(id, pw) { secure.set('vpn:' + id, pw || ''); }
 
@@ -39,8 +50,10 @@ function setPassword(id, pw) { secure.set('vpn:' + id, pw || ''); }
 async function check(profile) {
   const ses = session.fromPartition('vpn-check-' + Date.now());
   const t0 = Date.now();
-  const get = async () => { const r = await ses.fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(12000) }); return (await r.json()).ip; };
+  const slow = !!profile.tor;
+  const get = async () => { const r = await ses.fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(slow ? 45000 : 12000) }); return (await r.json()).ip; };
   const out = {};
+  if (profile.tor) { const ok = await T.start(); if (!ok) { try { await ses.clearStorageData(); } catch (_) {} return { ok: false, error: T.status().error || 'Tor could not start.' }; } if (!S.get().vpnOn || active() !== null && !active().tor) reconcileTor(); }
   try { await ses.setProxy({ mode: 'direct' }); out.direct = await get(); } catch (_) { out.direct = null; }
   try {
     await ses.setProxy({ mode: 'fixed_servers', proxyRules: rules(profile) });
@@ -75,4 +88,4 @@ function startFree() {
   setTimeout(tick, 1500); clearInterval(freeTimer); freeTimer = setInterval(() => { const s = S.get(); if (s.vpnOn && s.vpnActive === FREE) probeFree(); }, 45000); setInterval(fetchFree, 6 * 3600 * 1000).unref();
 }
 const freeStatus = () => Object.assign({ up: freeUp }, freeState);
-module.exports = { probeFree, startFree, fetchFree, freeStatus, FREE, init, applyTo, applyAll, setPassword, check, active };
+module.exports = { onTor: T.onChange, startTor, torStatus: T.status, TOR: T.ID, probeFree, startFree, fetchFree, freeStatus, FREE, init, applyTo, applyAll, setPassword, check, active };
